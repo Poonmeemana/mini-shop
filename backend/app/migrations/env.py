@@ -1,63 +1,73 @@
-"""Alembic async migration environment."""
+"""Alembic synchronous migration environment."""
 
-import asyncio
 from logging.config import fileConfig
 
-from alembic import context
-from sqlalchemy import pool, text
-from sqlalchemy.ext.asyncio import async_engine_from_config
+import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from alembic import context
+from sqlalchemy import create_engine, pool, text
+
+from app.config import get_settings
 from app.models import Base
 
 config = context.config
+
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+settings = get_settings()
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode."""
-    url = config.get_main_option("sqlalchemy.url")
+    """Run migrations in offline mode."""
+
     context.configure(
-        url=url,
+        url=settings.SYNC_DATABASE_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         version_table_schema="app",
         include_schemas=True,
     )
+
     with context.begin_transaction():
         context.run_migrations()
-
-
-def do_run_migrations(connection) -> None:
-    context.configure(
-        connection=connection,
-        target_metadata=target_metadata,
-        version_table_schema="app",
-        include_schemas=True,
-    )
-    with context.begin_transaction():
-        context.run_migrations()
-
-
-async def run_async_migrations() -> None:
-    """Run migrations in 'online' mode with async engine."""
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-    async with connectable.connect() as connection:
-        await connection.execute(text("CREATE SCHEMA IF NOT EXISTS app"))
-        await connection.run_sync(do_run_migrations)
-    await connectable.dispose()
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
-    asyncio.run(run_async_migrations())
+    """Run migrations using a synchronous database connection."""
+
+    connectable = create_engine(
+        settings.SYNC_DATABASE_URL,
+        poolclass=pool.NullPool,
+        pool_pre_ping=True,
+    )
+
+    try:
+        with connectable.connect() as connection:
+
+            # Ensure application schema exists
+            connection.execute(
+                text("CREATE SCHEMA IF NOT EXISTS app")
+            )
+            connection.commit()
+
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                version_table_schema="app",
+                include_schemas=True,
+            )
+
+            with context.begin_transaction():
+                context.run_migrations()
+
+    finally:
+        connectable.dispose()
 
 
 if context.is_offline_mode():

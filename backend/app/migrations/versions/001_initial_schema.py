@@ -21,7 +21,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # Read and execute the full schema SQL
-    schema_path = Path(__file__).parent.parent.parent.parent / "database" / "schema.sql"
+    schema_path = (
+    Path(__file__).resolve().parents[4]
+        / "database"
+        / "schema.sql"
+    )
     sql = schema_path.read_text(encoding="utf-8")
 
     # Execute the full schema
